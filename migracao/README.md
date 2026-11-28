@@ -43,6 +43,9 @@
 - `14_virada.sql` — preparação da virada: origem **robo** no histórico (`_origem()`; conta logada sempre conta como
   `painel`), `robo_preco_produto(id, preco)` só p/ `service_role` (grava produto + itens ligados; só com o painel liberado),
   e renomear produto obrigatório renomeia os itens ligados (recusa se o concurso já tiver outro item com o nome). Rode 1x.
+- `15_categorias_pdfs.sql` — tabela `categorias` (nome + ordem; Online = catálogo todo, Bizus = por concurso): criar, renomear
+  (leva os produtos/bizus junto), excluir (só vazia), ordenar; salvar produto/bizu com categoria nova a cria no fim. Bucket público
+  `bizus` para PDFs (até 20 MB); só quem edita envia/apaga (`pode_enviar_arquivo()`). Rode 1x.
 - `gerar_reserva.py` — gera `dados.json` (reserva do site se o Supabase cair) com a chave **pública**: resultado cru das
   mesmas consultas do site (`CONSULTAS`); recusa gravar se vier pouco dado (mantém a reserva anterior). `--conferir` só mostra
   o resumo. No Mac, rode com o Python do `bot-precos/.venv` (tem os certificados).

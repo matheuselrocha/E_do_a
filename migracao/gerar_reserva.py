@@ -43,6 +43,7 @@ CONSULTAS = {
     "cupons":    "cupons?select=codigo,texto,lojas(nome),cupom_produtos(produtos_online(nome)),"
                  "cupom_itens(itens_enxoval(nome_padronizado,concursos(nome)))&order=codigo",
     "bizus":     "bizus?select=categoria,titulo,link,ordem,concursos(nome)&ativo=eq.true&order=ordem",
+    "categorias": "categorias?select=tipo,nome,ordem,concursos(nome)&order=ordem",
 }
 # mínimos para aceitar o arquivo (abaixo disso, algo deu errado na consulta)
 MINIMOS = {"concursos": 1, "itens": 20, "produtos": 5, "contatos": 1}

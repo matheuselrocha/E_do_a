@@ -60,6 +60,16 @@ details[open]>summary{background:#FAF9F5}
 .det td.n{text-align:right;white-space:nowrap;padding-left:10px}
 .det .off,.reg .off{color:var(--ink3)}
 .ed-det{margin-top:10px;text-align:right}
+.resumo .btn-ed.sec{background:#fff;border-color:var(--rule);color:var(--ink2)}
+.resumo .btn-ed.sec + .btn-ed{margin-left:6px}
+.btn-ed.exc{color:var(--erro);border-color:#E7B9B5}
+.hint-cat{font-size:13px;color:var(--ink3);margin:0 0 10px}
+.vazio-cat{font-size:13px;color:var(--ink3);margin:0 0 14px}
+.cat-ed,.nova-cat{display:flex;gap:8px;align-items:center}
+.cat-ed input,.nova-cat input{flex:1;min-width:0;min-height:40px;border:1px solid var(--rule);border-radius:9px;padding:8px 10px;font:inherit;background:#fff;color:var(--ink)}
+.nova-cat{margin:14px 0 8px}
+.nova-cat .btn{min-height:42px}
+@media (max-width:560px){ .cat-lista .reg{flex-wrap:wrap} .cat-lista .dir.ord{width:100%;justify-content:flex-end} }
 .reg.hist .quando{margin-top:3px}
 .dif{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--ink2)}
 .dif li{margin:2px 0;overflow-wrap:anywhere}
@@ -357,6 +367,7 @@ const CONSULTAS = {
   lojas:     () => sb.from("lojas").select("id, nome, tipo, telefone, instagram, link_maps, ativo, parceira, estado, cidade, loja_concurso(concurso_id, concursos(nome)), precos(count)"),
   online:    () => sb.from("produtos_online").select("id, categoria, nome, link_produto, link_imagem, preco, ativo, loja_id, lojas(nome, ativo), itens_enxoval(concurso_id, concursos(nome)), cupom_produtos(cupons(codigo, ativo))"),
   bizus:     () => sb.from("bizus").select("id, concurso_id, categoria, titulo, link, ordem, ativo").order("ordem"),
+  categorias:() => sb.from("categorias").select("id, tipo, concurso_id, nome, ordem").order("ordem"),
   cupons:    () => sb.from("cupons").select("id, codigo, texto, ativo, loja_id, lojas(nome), cupom_produtos(produto_online_id, produtos_online(nome)), cupom_itens(item_id, itens_enxoval(nome_padronizado, concursos(nome)))")
 };
 const ordConc = (a, b) => (a.ordem ?? 99) - (b.ordem ?? 99) || a.nome.localeCompare(b.nome);
@@ -370,6 +381,7 @@ async function dados(sub){
   if(D.cache[sub]) return D.cache[sub];
   const pedidos = [CONSULTAS[sub]()];
   if(sub === "itens" || sub === "bizus" || sub === "precos") pedidos.push(dados("concursos"));
+  if(sub === "online" || sub === "bizus") pedidos.push(dados("categorias"));
   if(sub === "precos") pedidos.push(dados("lojas"));
   if(sub === "historico") pedidos.push(...["concursos", "itens", "lojas", "online", "cupons", "bizus"].map(k => dados(k)));   // nomes dos registros
   const [r] = await Promise.all(pedidos);
@@ -461,8 +473,8 @@ const FORMS = {
     },
     campos: [
       { k: "nome", rot: "Nome", req: true, ph: "Lanterna Tática Recarregável", largo: true, ajuda: "Se for obrigatório, vira o nome do item nos concursos." },
-      { k: "categoria", rot: "Categoria", ph: "Equipamentos",
-        sugestoes: () => [...new Set((D.cache.online || []).map(x => x.categoria).filter(Boolean))].sort() },
+      { k: "categoria", rot: "Categoria", req: true, tipo: "select", ajuda: "Para criar, renomear ou ordenar: botão Categorias.",
+        opcoes: () => opcoesCategoria("online", null) },
       { k: "loja_id", rot: "Loja", tipo: "select",
         opcoes: () => [["", "Sem loja"], ...(D.cache.lojas || []).slice().sort((a,b) => (b.tipo === "online") - (a.tipo === "online") || a.nome.localeCompare(b.nome))
                         .map(l => [l.id, l.nome + (l.ativo ? "" : " (desativada)")])] },
@@ -505,12 +517,16 @@ FORMS.bizu = {
   nome: b => b.titulo,
   titulo: () => (D.cache.concursos || []).find(c => c.id === (D.form.dados.concurso_id || D.conc))?.nome || "",
   fixo: () => ({ concurso_id: D.conc }),
-  avisoExcluir: "Ele sai da página de bizus do concurso.",
+  avisoExcluir: "Ele sai da página de bizus do concurso (e o PDF enviado, se houver, é apagado).",
+  // trocou o link de um PDF enviado → apaga o arquivo antigo; PDFs enviados e não usados também saem
+  depois: async (id, p) => { await limparPdfs([D.form.dados.link], p.link); return null; },
+  aposExcluir: async d => { await limparPdfs([d.link], null); },
   campos: [
-    { k: "categoria", rot: "Categoria", req: true, ph: "Hinos e canções",
-      sugestoes: () => [...new Set((D.cache.bizus || []).filter(b => b.concurso_id === (D.form.dados.concurso_id || D.conc)).map(b => b.categoria))] },
+    { k: "categoria", rot: "Categoria", req: true, tipo: "select", ajuda: "Para criar, renomear ou ordenar: botão Categorias.",
+      opcoes: () => opcoesCategoria("bizu", D.form.dados.concurso_id || D.conc) },
     { k: "titulo", rot: "Título", req: true, ph: "Hino do CBMDF" },
-    { k: "link", rot: "Link", req: true, ph: "https://…", largo: true, ajuda: "Drive, YouTube, PDF, Spotify… começando com https://" },
+    { k: "link", rot: "Link", req: true, ph: "https://…", largo: true, ajuda: "Drive, YouTube, Spotify… começando com https:// — ou envie um PDF abaixo." },
+    { k: "pdf", rot: "Enviar PDF", tipo: "arquivo", largo: true, ajuda: "Até 20 MB. O link é preenchido sozinho." },
     { k: "ordem", rot: "Ordem", tipo: "number", ph: "no fim", ajuda: "Vazio = entra no fim. Na lista dá para subir e descer." },
     { k: "ativo", rot: "Visível no site", tipo: "check" }
   ]
@@ -588,6 +604,79 @@ function vHistorico(rows){
   if(rows.length >= H.lim && H.lim < 500) h += `<p class="mais-h"><button class="btn ghost" id="hMais">Mostrar mais</button></p>`;
   return h;
 }
+/* ---- Categorias (Online = catálogo todo; Bizus = por concurso) ---- */
+const catsDe = (tipo, conc) => (D.cache.categorias || []).filter(c => c.tipo === tipo && (tipo === "online" || c.concurso_id === conc))
+                                                       .sort((a,b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome));
+const opcoesCategoria = (tipo, conc) => [["", "Escolha…"], ...catsDe(tipo, conc).map(c => [c.nome, c.nome])];
+// agrupa registros pela ordem das categorias; categoria sem registro aparece vazia (se não houver busca)
+function porCategoria(lista, tipo, conc, campo){
+  const m = new Map(catsDe(tipo, conc).map(c => [c.nome, []]));
+  for(const x of lista){ const k = (x[campo] || "Sem categoria").trim(); if(!m.has(k)) m.set(k, []); m.get(k).push(x); }
+  if(D.busca) for(const [k, v] of [...m]) if(!v.length) m.delete(k);
+  return m;
+}
+const btnCats = () => podeEditar() ? `<button class="btn-ed sec" data-cats="1">Categorias</button>` : "";
+function vCategorias(){
+  const tipo = D.sub === "online" ? "online" : "bizu", conc = tipo === "bizu" ? D.conc : null;
+  const cs = catsDe(tipo, conc);
+  const conta = nome => tipo === "online" ? (D.cache.online || []).filter(p => (p.categoria || "").trim() === nome).length
+                                          : (D.cache.bizus || []).filter(b => b.concurso_id === conc && (b.categoria || "").trim() === nome).length;
+  const nomeConc = tipo === "bizu" ? (D.cache.concursos || []).find(c => c.id === conc)?.nome : "";
+  return `<div class="resumo"><h1>Categorias</h1><span class="cont">${tipo === "online" ? "Catálogo online" : "Bizus · " + esc(nomeConc || "")}</span>
+      <button class="btn-ed sec" id="catVoltar">Voltar</button></div>
+    <p class="hint-cat">A ordem aqui é a ordem no site. Renomear muda todos os ${tipo === "online" ? "produtos" : "bizus"} da categoria; só dá para excluir categoria vazia.</p>
+    <div class="lista cat-lista">${cs.map((c, k) => D.catRen === c.id
+      ? `<form class="reg cat-ed" data-catform="${esc(c.id)}"><input id="catNome" value="${esc(c.nome)}" maxlength="80" autocomplete="off" aria-label="Novo nome">
+          <button class="btn-ed" type="submit">Salvar</button><button class="btn-ed sec" type="button" id="catCancelar">Cancelar</button></form>`
+      : `<div class="reg"><div class="meio"><div class="nome">${esc(c.nome)}</div><div class="ref">${conta(c.nome) || "vazia"}${conta(c.nome) ? (tipo === "online" ? " produto(s)" : " bizu(s)") : ""}</div></div>
+          <div class="dir ord">
+            <button class="btn-ed seta" data-catmover="${esc(c.id)}" data-dir="-1" aria-label="Subir" ${k === 0 ? "disabled" : ""}>↑</button>
+            <button class="btn-ed seta" data-catmover="${esc(c.id)}" data-dir="1" aria-label="Descer" ${k === cs.length - 1 ? "disabled" : ""}>↓</button>
+            <button class="btn-ed" data-catren="${esc(c.id)}">Renomear</button>
+            <button class="btn-ed exc" data-catexc="${esc(c.id)}">Excluir</button></div></div>`).join("") || `<p class="vazio">Nenhuma categoria ainda.</p>`}</div>
+    <form class="nova-cat" id="catNova"><input id="catNovaNome" placeholder="Nova categoria" maxlength="80" autocomplete="off" aria-label="Nome da nova categoria">
+      <button class="btn fogo" type="submit">Adicionar</button></form>`;
+}
+async function acaoCategoria(fn, args, ok){
+  const { error } = await sb.rpc(fn, args);
+  if(error){ console.warn(error); aviso(erroBanco(error), true); return false; }
+  if(ok) aviso(ok);
+  ["categorias", "online", "bizus"].forEach(k => delete D.cache[k]);
+  D.catRen = null; await abrirDados(); return true;
+}
+async function moverCategoria(id, dir){
+  const c = (D.cache.categorias || []).find(x => x.id === id); if(!c) return;
+  const ids = catsDe(c.tipo, c.concurso_id).map(x => x.id), i = ids.indexOf(id), j = i + dir;
+  if(j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await acaoCategoria("admin_ordenar_categorias", { p_ids: ids });
+}
+/* ---- PDFs dos bizus (Storage, bucket público "bizus") ---- */
+const PDF_BASE = SUPA_URL + "/storage/v1/object/public/bizus/";
+const caminhoPdf = link => String(link || "").startsWith(PDF_BASE) ? decodeURIComponent(String(link).slice(PDF_BASE.length)) : null;
+async function enviarPdf(input){
+  const st = document.getElementById(input.id + "_st"), file = input.files && input.files[0]; if(!file) return;
+  if(file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)){ aviso("Escolha um arquivo PDF.", true); input.value = ""; return; }
+  if(file.size > 20 * 1024 * 1024){ aviso("O PDF passa de 20 MB.", true); input.value = ""; return; }
+  const base = file.name.replace(/\.pdf$/i, "");
+  const slug = base.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "arquivo";
+  const caminho = `${D.form.dados.concurso_id || D.conc}/${Date.now().toString(36)}-${slug}.pdf`;
+  st.textContent = "Enviando…"; input.disabled = true;
+  const { error } = await sb.storage.from("bizus").upload(caminho, file, { contentType: "application/pdf", upsert: false });
+  input.disabled = false;
+  if(error){ console.warn(error); st.textContent = "Não foi possível enviar."; aviso("Não foi possível enviar o PDF.", true); return; }
+  (D.form.enviados ||= []).push(PDF_BASE + caminho.split("/").map(encodeURIComponent).join("/"));
+  const link = document.getElementById("ed_link"); link.value = D.form.enviados[D.form.enviados.length - 1];
+  const tit = document.getElementById("ed_titulo"); if(tit && !tit.value.trim()) tit.value = base.replace(/[_-]+/g, " ").trim();
+  st.textContent = `PDF enviado: ${file.name}`;
+}
+// apaga do Storage os PDFs desta lista que não são o link final
+async function limparPdfs(links, manter){
+  const caminhos = [...new Set([...(links || []), ...(D.form?.enviados || [])])].filter(l => l && l !== manter).map(caminhoPdf).filter(Boolean);
+  if(!caminhos.length) return;
+  const { error } = await sb.storage.from("bizus").remove(caminhos);
+  if(error) console.warn("PDF não apagado:", error);
+}
 function marcadosPrimeiro(ops, marc){
   const m = new Set(marc || []);
   return ops.sort((a,b) => (m.has(b[0]) - m.has(a[0])) || a[1].localeCompare(b[1]));
@@ -604,8 +693,13 @@ function campoHTML(c, v){
     return `<label class="check ${cls}"><input type="checkbox" id="${id}" data-k="${c.k}" ${v ? "checked" : ""}> ${esc(c.rot)}</label>`;
   if(c.tipo === "select")
     return `<label class="campo ${cls}"><span>${esc(c.rot)}${c.req ? " *" : ""}</span><select id="${id}" data-k="${c.k}">
-      ${c.opcoes().map(([val, txt]) => `<option value="${esc(val)}" ${String(v ?? "") === String(val) ? "selected" : ""}>${esc(txt)}</option>`).join("")}</select>
+      ${(() => { const ops = c.opcoes(); if(v && !ops.some(([val]) => String(val) === String(v))) ops.push([v, v]);
+                 return ops.map(([val, txt]) => `<option value="${esc(val)}" ${String(v ?? "") === String(val) ? "selected" : ""}>${esc(txt)}</option>`).join(""); })()}</select>
       ${c.ajuda ? `<small>${esc(c.ajuda)}</small>` : ""}</label>`;
+  if(c.tipo === "arquivo")
+    return `<label class="campo ${cls}"><span>${esc(c.rot)}</span>
+      <input id="${id}" type="file" accept="application/pdf,.pdf" data-arquivo="${c.k}">
+      <small id="${id}_st">${esc(c.ajuda || "")}</small></label>`;
   if(c.tipo === "preco")
     return `<label class="campo ${cls}"><span>${esc(c.rot)}</span>
       <input id="${id}" data-k="${c.k}" type="text" inputmode="decimal" value="${esc(campoPreco(v))}" placeholder="${esc(c.ph || "")}" autocomplete="off"></label>`;
@@ -631,6 +725,7 @@ function formHTML(){
 function lerForm(){
   const f = FORMS[D.form.ent], p = D.form.id ? { id: D.form.id } : { ...(f.fixo ? f.fixo() : {}) };
   for(const c of f.campos){
+    if(c.tipo === "arquivo") continue;
     const el = document.getElementById("ed_" + c.k); if(!el) continue;
     p[c.k] = c.tipo === "multi" ? [...el.querySelectorAll("input:checked")].map(i => i.value)
            : c.tipo === "check" ? el.checked : c.tipo === "preco" ? lerPreco(el.value) : c.tipo === "number" ? (el.value === "" ? null : Number(el.value)) : el.value.trim();
@@ -655,6 +750,7 @@ async function abrirForm(ent, id){
 }
 function fecharForm(recarregar){
   const f = D.form && FORMS[D.form.ent];
+  if(!recarregar && D.form?.enviados?.length) limparPdfs(D.form.enviados, D.form.dados?.link);
   D.form = null;
   if(recarregar && f) f.cache.forEach(k => delete D.cache[k]);
   abrirDados();
@@ -685,6 +781,7 @@ async function excluirForm(){
   if(!confirm(`Excluir ${f.rotulo} “${nome}”?\n${aviso2}`)) return;
   const { data, error } = await sb.rpc(f.excluir, { p_id: D.form.id });
   if(error){ console.warn(error); aviso(erroBanco(error), true); return; }
+  if(f.aposExcluir) await f.aposExcluir(d);
   aviso(String(data).startsWith("desativad") ? `Tem dados ligados: ${f.rotulo} ${f.fem ? "desativada" : "desativado"} (some do site, nada se perde).`
                                                : `${maiusc(f.rotulo)} ${f.fem ? "excluída" : "excluído"}.`);
   fecharForm(true);
@@ -724,11 +821,12 @@ function vBizus(bs, cs){
   const conc = cs.find(c=>c.id===D.conc);
   const doConc = bs.filter(b=>b.concurso_id===D.conc);
   const vis = doConc.filter(b=>bate(b.titulo, b.categoria, tipoLink(b.link)));
-  const porCat = new Map(); for(const b of vis){ if(!porCat.has(b.categoria)) porCat.set(b.categoria, []); porCat.get(b.categoria).push(b); }
-  let h = `<div class="resumo"><h1>Bizus</h1><span class="cont num">${doConc.length} link${doConc.length!==1?"s":""}</span>${D.conc ? btnNovo("bizu") : ""}</div>${pills}${buscaHTML("Buscar bizu")}`;
+  const porCat = porCategoria(vis, "bizu", D.conc, "categoria");
+  let h = `<div class="resumo"><h1>Bizus</h1><span class="cont num">${doConc.length} link${doConc.length!==1?"s":""}</span>${D.conc ? btnCats() + btnNovo("bizu") : ""}</div>${pills}${buscaHTML("Buscar bizu")}`;
   if(!doConc.length) h += `<p class="vazio">Nenhum bizu para ${esc(conc?.nome || "este concurso")}.${ED.fonte !== "planilha" ? "" : `<br><small>Na planilha: crie a aba “${esc(conc?.rotulo || conc?.nome || "")} - Bizus para o CFP” com as colunas Categoria e Link.</small>`}</p>`;
   else if(!vis.length) h += `<p class="vazio">Nenhum bizu encontrado.</p>`;
   for(const [cat, lista] of porCat){
+    if(!lista.length){ h += `<h2 class="cat">${esc(cat)} <span class="n">0</span></h2><p class="vazio-cat">Categoria vazia — não aparece no site.</p>`; continue; }
     h += `<h2 class="cat">${esc(cat)} <span class="n">${lista.length}</span></h2><div class="lista">${lista.map((b, k)=>{
       let host = ""; try{ host = new URL(b.link).hostname.replace(/^www\./, ""); }catch(_){}
       return `<div class="reg"><div class="meio">
@@ -878,12 +976,12 @@ function vLojas(ls){
       </div><div class="dir"><b class="num">${nInt(l.precos)}</b>preços${podeEditar() ? `<br>${btnEditar("loja", l.id)}` : ""}</div></div>`; }).join("")}</div>` : `<p class="vazio">Nenhuma loja encontrada.</p>`}`;
 }
 function vOnline(ps){
-  const vis = ps.filter(p=>bate(p.nome, p.categoria, p.lojas?.nome)).sort((a,b)=>(a.categoria||"").localeCompare(b.categoria||"") || a.nome.localeCompare(b.nome));
-  const porCat = new Map(); for(const p of vis){ const k = p.categoria || "Sem categoria"; if(!porCat.has(k)) porCat.set(k, []); porCat.get(k).push(p); }
-  let h = `<div class="resumo"><h1>Catálogo online</h1><span class="cont num">${ps.length} produtos</span>${btnNovo("produto")}</div>${buscaHTML("Buscar produto")}`;
-  if(!vis.length) h += `<p class="vazio">Nenhum produto encontrado.</p>`;
+  const vis = ps.filter(p=>bate(p.nome, p.categoria, p.lojas?.nome)).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const porCat = porCategoria(vis, "online", null, "categoria");
+  let h = `<div class="resumo"><h1>Catálogo online</h1><span class="cont num">${ps.length} produtos</span>${btnCats()}${btnNovo("produto")}</div>${buscaHTML("Buscar produto")}`;
+  if(!vis.length && D.busca) h += `<p class="vazio">Nenhum produto encontrado.</p>`;
   for(const [cat, lista] of porCat){
-    h += `<h2 class="cat">${esc(cat)} <span class="n">${lista.length}</span></h2><div class="lista">${lista.map(p=>{
+    h += `<h2 class="cat">${esc(cat)} <span class="n">${lista.length}</span></h2>${lista.length ? "" : `<p class="vazio-cat">Categoria vazia — não aparece no site.</p>`}<div class="lista">${lista.map(p=>{
       const obrig = [...new Set((p.itens_enxoval||[]).map(i=>i.concursos?.nome).filter(Boolean))].sort();
       const cup = (p.cupom_produtos||[]).map(c=>c.cupons).filter(c=>c && c.ativo).map(c=>c.codigo);
       return `<div class="reg">${foto(p.link_imagem, p.nome)}<div class="meio">
@@ -909,10 +1007,13 @@ function vCupons(cs){
 }
 function telaDados(){
   cabecalho(true);
-  const cache = D.cache[D.sub], pronto = cache && (!["itens","bizus","precos"].includes(D.sub) || D.cache.concursos) && (D.sub !== "precos" || D.cache.lojas);
+  const cache = D.cache[D.sub], pronto = cache && (!["itens","bizus","precos"].includes(D.sub) || D.cache.concursos) && (D.sub !== "precos" || D.cache.lojas)
+                && (!["online","bizus"].includes(D.sub) || D.cache.categorias);
   let corpo = `<p class="vazio">Carregando…</p>`;
   if(pronto && D.form && podeEditar()){
     corpo = formHTML();
+  } else if(pronto && D.catMgr && podeEditar() && ["online","bizus"].includes(D.sub)){
+    corpo = vCategorias();
   } else if(pronto){
     D.form = null;
     corpo = D.sub === "concursos" ? vConcursos(cache) : D.sub === "itens" ? vItens(cache, D.cache.concursos)
@@ -943,6 +1044,12 @@ document.addEventListener("input", ev=>{
 });
 document.addEventListener("submit", ev=>{
   if(ev.target.id === "fEd"){ ev.preventDefault(); salvarForm(); }
+  if(ev.target.id === "catNova"){ ev.preventDefault();
+    const nome = $("#catNovaNome").value.trim(); if(!nome){ aviso("Digite o nome da categoria.", true); return; }
+    acaoCategoria("admin_salvar_categoria", { p: { tipo: D.sub === "online" ? "online" : "bizu", concurso_id: D.sub === "bizus" ? D.conc : null, nome } }, "Categoria criada."); }
+  const cf = ev.target.closest && ev.target.closest("[data-catform]");
+  if(cf){ ev.preventDefault();
+    acaoCategoria("admin_salvar_categoria", { p: { id: cf.dataset.catform, nome: $("#catNome").value.trim() } }, "Categoria renomeada."); }
 });
 document.addEventListener("submit", async ev=>{
   if(ev.target.id !== "fConvite") return;
@@ -960,6 +1067,7 @@ document.addEventListener("submit", async ev=>{
 document.addEventListener("change", async ev=>{
   const t = ev.target;
   if(t.id === "admLoja"){ ADM.loja = t.value; abrirMetricas(); return; }
+  if(t.dataset && t.dataset.arquivo){ enviarPdf(t); return; }
   const fs = t.closest && t.closest("fieldset.rolar");
   if(fs){ const n = fs.querySelector("legend .n"); if(n) n.textContent = fs.querySelectorAll("input:checked").length; return; }
   if(t.id === "prLoja"){ if(!podeSairPr()){ t.value = D.loja; return; } D.loja = t.value; telaDados(); return; }
@@ -986,12 +1094,23 @@ document.addEventListener("click", async ev=>{
   const sb_ = ev.target.closest("button[data-sub]");
   if(sb_ && sb_.dataset.sub !== D.sub){ if(!podeSairPr()) return; D.sub = sb_.dataset.sub; D.busca = ""; D.form = null;
     if(D.sub === "historico") Object.assign(H, { reg: null, regNome: "", lim: 100 });
+    D.catMgr = false; D.catRen = null;
     abrirDados(); return; }
   const ed = ev.target.closest("[data-editar]");
   if(ed){ abrirForm(ed.dataset.editar, ed.dataset.id); return; }
   const nv = ev.target.closest("[data-novo]");
   if(nv){ abrirForm(nv.dataset.novo, null); return; }
   if(ev.target.closest("#edCancelar")){ fecharForm(false); return; }
+  if(ev.target.closest("[data-cats]")){ D.catMgr = true; D.catRen = null; D.busca = ""; telaDados(); window.scrollTo(0, 0); return; }
+  if(ev.target.closest("#catVoltar")){ D.catMgr = false; D.catRen = null; telaDados(); return; }
+  if(ev.target.closest("#catCancelar")){ D.catRen = null; telaDados(); return; }
+  const cr = ev.target.closest("[data-catren]");
+  if(cr){ D.catRen = cr.dataset.catren; telaDados(); requestAnimationFrame(() => { const i = $("#catNome"); if(i){ i.focus(); i.select(); } }); return; }
+  const cm = ev.target.closest("[data-catmover]");
+  if(cm){ document.querySelectorAll("[data-catmover]").forEach(x => x.disabled = true); moverCategoria(cm.dataset.catmover, +cm.dataset.dir); return; }
+  const ce = ev.target.closest("[data-catexc]");
+  if(ce){ const c = (D.cache.categorias || []).find(x => x.id === ce.dataset.catexc);
+          if(c && confirm(`Excluir a categoria “${c.nome}”?`)) acaoCategoria("admin_excluir_categoria", { p_id: c.id }, "Categoria excluída."); return; }
   if(ev.target.closest("#edExcluir")){ excluirForm(); return; }
   if(ev.target.closest("#edHist")){
     const f = FORMS[D.form.ent], tab = Object.keys(TAB_ENT).find(t => TAB_ENT[t] === D.form.ent), d = D.form.dados || {};

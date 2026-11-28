@@ -1036,7 +1036,8 @@ const CONSULTAS_BANCO = {
   produtos:  "produtos_online?select=id,categoria,nome,link_produto,link_imagem,preco,ativo,lojas(nome,ativo)&order=categoria,nome",
   contatos:  "loja_concurso?select=concursos(nome),lojas!inner(nome,tipo,telefone,instagram,link_maps)&lojas.tipo=eq.fisica&lojas.ativo=eq.true",
   cupons:    "cupons?select=codigo,texto,lojas(nome),cupom_produtos(produtos_online(nome)),cupom_itens(itens_enxoval(nome_padronizado,concursos(nome)))&order=codigo",
-  bizus:     "bizus?select=categoria,titulo,link,ordem,concursos(nome)&ativo=eq.true&order=ordem"
+  bizus:     "bizus?select=categoria,titulo,link,ordem,concursos(nome)&ativo=eq.true&order=ordem",
+  categorias:"categorias?select=tipo,nome,ordem,concursos(nome)&order=ordem"
 };
 let ORIGEM_DADOS = "", RESERVA_DATA = "";
 // confere se o pacote de dados está completo (igual aos mínimos do gerador da reserva)
@@ -1110,7 +1111,12 @@ function montarDoBanco(c){
     m.get(g).push([String(r.titulo||"").trim(), r.link]);
   }
   BIZUS = Object.fromEntries(Object.entries(por).map(([cn, m]) => [cn, [...m]]));
-  const links = [...mapa.values()];
+  // ordem das categorias (tabela categorias; dados.json antigo sem ela = ordem de chegada)
+  const ordCat = new Map((c.categorias||[]).map(k => [k.tipo + "|" + ((k.concursos && k.concursos.nome) || "") + "|" + k.nome, k.ordem]));
+  const posCat = (chave, i) => ordCat.has(chave) ? ordCat.get(chave) : 100000 + i;
+  for(const cn of Object.keys(BIZUS))
+    BIZUS[cn] = BIZUS[cn].map((g, i) => [g, posCat("bizu|" + cn + "|" + g[0], i)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const links = [...mapa.values()].map((g, i) => [g, posCat("online||" + g.nome, i)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
   DADOS = { blocos, links: links.length ? links : SNAPSHOT.links, contatos: contatos.length ? contatos : SNAPSHOT.contatos,
             pagamento: SNAPSHOT.pagamento, bizus: SNAPSHOT.bizus };
   migrarCarrinho();
